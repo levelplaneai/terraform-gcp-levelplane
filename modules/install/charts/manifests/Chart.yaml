@@ -1,0 +1,5 @@
+apiVersion: v2
+name: levelplane-gcp
+description: What the levelplane chart needs in the cluster before it starts, from the GCP module's cluster_manifests.
+type: application
+version: 1.0.0
