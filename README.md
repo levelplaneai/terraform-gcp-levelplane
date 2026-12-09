@@ -8,6 +8,70 @@ cluster.
 Use the module version that matches the chart version. Module `0.4.0` installs chart
 `0.4.0`.
 
+## System requirements
+
+These requirements are for a `byoc` install with the module's defaults. To use an existing
+network, cluster, database, or bucket, see
+[use your own infrastructure](#use-your-own-infrastructure).
+
+### Tools and access
+
+- Terraform 1.11 or later, with the `hashicorp/google` provider 7.0 or later.
+- The gcloud CLI, with Application Default Credentials for an account that owns the
+  project.
+- The `iam.googleapis.com` and `cloudresourcemanager.googleapis.com` APIs, turned on before
+  the first apply. Terraform turns on the other APIs: Cloud KMS, Compute Engine, GKE,
+  Cloud Monitoring, Secret Manager, Cloud Storage, Service Networking, Cloud SQL Admin, and
+  Vertex AI.
+- An enrollment code, the control plane URL, and the Exchange relay URL, from Levelplane.
+
+### GCP resources
+
+| Resource | Default |
+|---|---|
+| VPC | A subnet of `10.0.0.0/20` for nodes, `10.4.0.0/14` for pods, `10.1.0.0/20` for services, and `10.2.0.0/20` for private services access. Cloud NAT for outbound traffic. |
+| GKE | An Autopilot cluster on the `REGULAR` release channel. GKE Sandbox (gVisor) isolates the agent sandboxes. Autopilot sizes the nodes to the pods. |
+| Database | Cloud SQL for PostgreSQL 18, `db-custom-2-7680` (2 vCPUs, 7.5 GB of memory), in one zone, with a 20 GB disk and 7 days of backups |
+| Object storage | A Cloud Storage bucket for files, and one each for the monitoring stack's logs, metrics, and traces |
+| Keys and secrets | Cloud KMS keys and Secret Manager secrets, in the install's region |
+| Ingress | A static regional external IP address and a network load balancer. TLS ends in the cluster, at Traefik, with Let's Encrypt certificates. |
+| Email | Your SMTP server. Optional. |
+
+### Network
+
+- People reach Levelplane over HTTPS (port 443) at the ingress address.
+- Let's Encrypt checks each hostname over HTTP (port 80) at the ingress address. To keep
+  port 80 closed, give a certificate issuer of your own in `ingress.cluster_issuer`.
+- Connections to Levelplane are outbound only. Levelplane opens no connection into the VPC.
+- The VPC needs outbound HTTPS to these hosts:
+	- Levelplane's control plane and Exchange relay.
+	- The image registries `ghcr.io`, `docker.io`, `quay.io`, and `registry.k8s.io`.
+	- `database.clamav.net`, for virus signatures.
+	- `acme-v02.api.letsencrypt.org`, for certificates.
+	- The Google APIs, including Vertex AI.
+- The machine that runs Terraform needs HTTPS to the cluster's DNS endpoint and to the
+  chart repositories `ghcr.io`, `charts.jetstack.io`, `charts.external-secrets.io`,
+  `traefik.github.io`, `grafana.github.io`, and `grafana-community.github.io`.
+
+### DNS
+
+- A hostname for the web app, such as `levelplane.example.com`.
+- A Cloud DNS zone in the project lets Terraform create the records. With DNS elsewhere,
+  you create the records in the `dns_records` output.
+
+### Models
+
+- Claude Haiku and Claude Sonnet, turned on in Vertex AI's Model Garden. They run in the
+  `us` location by default. See [choose the agent's models](#optional-choose-the-agents-models).
+- An Anthropic API key can replace Vertex AI.
+
+### Other install types
+
+- A `self-hosted` install also needs an OIDC client in your identity provider.
+- An `air-gapped` install needs no internet access. It needs copies of the images and
+  charts in your own registries, and TLS certificates of your own. Run Terraform from
+  inside the VPC. See [before you start](#before-you-start).
+
 ## Choose what Terraform manages
 
 | Terraform manages | Your configuration has | You install and upgrade Levelplane with |
@@ -50,14 +114,18 @@ To change your choice later:
 
 Set `mode` to one of these install types.
 
-| `mode` | What runs in your GCP project | What runs at Levelplane | Who signs people in |
-|---|---|---|---|
-| `byoc` | The web app and the data plane, with all of your data, files, and keys | Sign-in (the control plane) and the Exchange relay | Your SSO provider (SAML or OIDC), through Levelplane's sign-in |
-| `self-hosted` | Everything, including sign-in (the control plane) | Nothing | Your OIDC provider |
-| `air-gapped` | Everything, in a network with no internet access | Nothing | Your OIDC provider |
+| `mode` | What runs in your GCP project | What runs at Levelplane |
+|---|---|---|
+| `byoc` | The web app and the data plane, with all of your data, files, and keys | Sign-in (the control plane), the Exchange relay, and Costing Studio |
+| `self-hosted` | Everything, including sign-in (the control plane) | Nothing |
+| `air-gapped` | Everything, in a network with no internet access | Nothing |
 
 The Exchange relay carries documents between the workspaces of different companies, such
 as an RFQ from a customer to its supplier.
+
+Costing Studio is where Levelplane's costing team builds and tests the costing catalog:
+the processes, tools, and default rates that costing runs on. A `byoc` data plane gets
+each new catalog release automatically, with no upgrade.
 
 In a `byoc` install, this data crosses between your project and Levelplane's. Your
 project opens every connection.
